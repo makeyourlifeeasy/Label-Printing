@@ -1,0 +1,6 @@
+{
+  "name": "ThermalBatch 4B-2054N",
+  "description": "Bulk thermal label creation, local PDF name extraction, template designer, and direct printing workstation for the 4B-2054N thermal printer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
