@@ -17,6 +17,7 @@ import {
   FontWeightOption,
   LabelTemplate,
   PrinterConfig,
+  TemplateCategory,
   TemplateImageColorMode,
   TemplateImageConfig,
   TemplateImagePosition,
@@ -25,6 +26,8 @@ import {
 import {
   createBlankCustomTemplate,
   getEffectivePaperDimensions,
+  getTemplateCategory,
+  TEMPLATE_CATEGORIES,
   TEMPLATE_FONT_OPTIONS,
 } from '../data/presets';
 import { ThermalLabelRenderer } from './ThermalLabelRenderer';
@@ -112,6 +115,7 @@ export const TemplateDesignerPanel: React.FC<TemplateDesignerPanelProps> = ({
   const [createStarter, setCreateStarter] = useState<'blank' | 'round' | 'shipping' | 'logo-name'>(
     config.shape === 'round' ? 'round' : 'blank'
   );
+  const [activeCategoryTab, setActiveCategoryTab] = useState<'all' | TemplateCategory>('all');
 
   const [showSaveAsInput, setShowSaveAsInput] = useState(false);
   const [saveAsName, setSaveAsName] = useState('');
@@ -388,11 +392,42 @@ export const TemplateDesignerPanel: React.FC<TemplateDesignerPanelProps> = ({
           </div>
         )}
 
-        {/* Compact Visual Sticker Preview Gallery */}
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-          {templates.map((tpl) => {
-            const isActive = tpl.id === activeTemplate.id;
+        {/* Category Tabs: All / Christmas / Thank You / God / Office / Custom */}
+        <div className="mt-4 flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3">
+          {TEMPLATE_CATEGORIES.map((cat) => {
+            const count =
+              cat.id === 'all'
+                ? templates.length
+                : templates.filter((t) => getTemplateCategory(t) === cat.id).length;
+            if (cat.id === 'custom' && count === 0) return null;
+            const isTabActive = activeCategoryTab === cat.id;
             return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setActiveCategoryTab(cat.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+                  isTabActive
+                    ? 'bg-blue-700 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
+                }`}
+              >
+                {cat.label} ({count})
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Compact Visual Sticker Preview Gallery */}
+        <div className="mt-3.5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+          {templates
+            .filter(
+              (tpl) =>
+                activeCategoryTab === 'all' || getTemplateCategory(tpl) === activeCategoryTab
+            )
+            .map((tpl) => {
+              const isActive = tpl.id === activeTemplate.id;
+              return (
               <div
                 key={tpl.id}
                 onClick={() => onSelectTemplate(tpl.id)}
@@ -880,7 +915,7 @@ export const TemplateDesignerPanel: React.FC<TemplateDesignerPanelProps> = ({
                           fontWeight: font.id === 'pacifico' ? 400 : 700,
                         }}
                       >
-                        {previewCustomerName || 'Bharti'}
+                        {previewCustomerName || 'Dev'}
                       </div>
                       <div className="mt-1 flex items-center justify-between gap-1">
                         <span className="text-[11px] font-medium text-slate-700 truncate">

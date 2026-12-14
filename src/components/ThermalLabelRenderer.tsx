@@ -547,7 +547,7 @@ export const ThermalLabelRenderer: React.FC<ThermalLabelRendererProps> = ({
 
   return (
     <div
-      className={`relative inline-block bg-white border border-slate-300 shadow-[0_1px_3px_rgba(15,23,42,0.08)] overflow-hidden select-none ${
+      className={`thermal-sticker-surface relative inline-block bg-white border border-slate-300 shadow-[0_1px_3px_rgba(15,23,42,0.08)] overflow-hidden select-none ${
         isRound ? 'rounded-full' : ''
       }`}
       style={{

@@ -161,7 +161,7 @@ export const PrinterConfigPanel: React.FC<PrinterConfigPanelProps> = ({
   };
 
   const sampleRecord = {
-    customerName: 'Bharti',
+    customerName: 'Dev',
     secondaryText: 'ORD-88401',
     sequenceNumber: 1,
     sourceFileName: 'INV-2026-001.pdf',

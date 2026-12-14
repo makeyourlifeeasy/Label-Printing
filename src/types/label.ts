@@ -75,10 +75,13 @@ export interface TemplateImageConfig {
   opacity: number; // 0.1 to 1
 }
 
+export type TemplateCategory = 'thank-you' | 'christmas' | 'god' | 'office' | 'custom';
+
 export interface LabelTemplate {
   id: string;
   name: string;
   description: string;
+  category?: TemplateCategory;
   isCustom?: boolean;
   layout: 'bold-recipient' | 'shipping-dispatch' | 'compact-badge' | 'order-tag' | 'round-sticker' | 'minimal';
   headerText: string;

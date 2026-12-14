@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Eye,
   FileSpreadsheet,
+  FileStack,
   FileText,
   FolderUp,
   ListPlus,
@@ -30,12 +31,16 @@ import {
   ParsedTabularData,
   parseSpreadsheetFile,
 } from '../utils/spreadsheetParser';
+import { registerUploadedPdfBytes } from '../utils/pdfMerger';
 
 type ImportTab = 'pdf' | 'manual' | 'spreadsheet';
 type RecordFilter = 'all' | 'ready' | 'review' | 'duplicates' | 'errors';
 
 interface ImportExtractWorkspaceProps {
   records: LabelRecord[];
+  mergeablePdfCount: number;
+  mergingPdfs: boolean;
+  onMergeUploadedPdfs: () => void;
   onAppendRecords: (newRecords: LabelRecord[]) => void;
   onUpdateRecord: (id: string, patch: Partial<LabelRecord>) => void;
   onReplaceRecords: (nextRecords: LabelRecord[]) => void;
@@ -46,6 +51,9 @@ interface ImportExtractWorkspaceProps {
 
 export const ImportExtractWorkspace: React.FC<ImportExtractWorkspaceProps> = ({
   records,
+  mergeablePdfCount,
+  mergingPdfs,
+  onMergeUploadedPdfs,
   onAppendRecords,
   onUpdateRecord,
   onReplaceRecords,
@@ -157,7 +165,9 @@ export const ImportExtractWorkspace: React.FC<ImportExtractWorkspaceProps> = ({
         currentFile: file.name,
       });
 
+      const rawBytes = new Uint8Array(await file.arrayBuffer());
       const rec = await processSinglePdfFile(file, startSeq + i, strategy, customKeyword);
+      registerUploadedPdfBytes(rec.id, file.name, rawBytes);
       extractedRecords.push(rec);
     }
 
@@ -1058,6 +1068,20 @@ export const ImportExtractWorkspace: React.FC<ImportExtractWorkspaceProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {mergeablePdfCount > 0 && (
+                <button
+                  type="button"
+                  disabled={mergingPdfs}
+                  onClick={onMergeUploadedPdfs}
+                  title="Combine all uploaded shipping/label PDFs in order into a single PDF for one-click printing"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <FileStack className="w-3.5 h-3.5 text-blue-700" />
+                  {mergingPdfs
+                    ? 'Merging PDFs...'
+                    : `Merge Label PDFs (${mergeablePdfCount})`}
+                </button>
+              )}
               {records.length > 0 && (
                 <button
                   type="button"

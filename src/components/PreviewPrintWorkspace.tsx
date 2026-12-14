@@ -5,6 +5,7 @@ import {
   Edit3,
   Eye,
   FileDown,
+  FileStack,
   LayoutGrid,
   List,
   Printer,
@@ -20,7 +21,12 @@ import {
   PrinterConfig,
   TemplateFontFamily,
 } from '../types/label';
-import { getEffectivePaperDimensions, TEMPLATE_FONT_OPTIONS } from '../data/presets';
+import {
+  getEffectivePaperDimensions,
+  getTemplateCategory,
+  TEMPLATE_CATEGORIES,
+  TEMPLATE_FONT_OPTIONS,
+} from '../data/presets';
 import { detectDuplicateNames } from '../utils/nameExtractor';
 import { downloadTextFile, generate4B2054NTsplCommands } from '../utils/tsplGenerator';
 import { ThermalLabelRenderer } from './ThermalLabelRenderer';
@@ -30,6 +36,9 @@ interface PreviewPrintWorkspaceProps {
   config: PrinterConfig;
   template: LabelTemplate;
   templates: LabelTemplate[];
+  mergeablePdfCount: number;
+  mergingPdfs: boolean;
+  onMergeUploadedPdfs: () => void;
   onSelectTemplate: (templateId: string) => void;
   onChangeFontFamily: (font: TemplateFontFamily) => void;
   onUpdateRecord: (id: string, patch: Partial<LabelRecord>) => void;
@@ -47,6 +56,9 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
   config,
   template,
   templates,
+  mergeablePdfCount,
+  mergingPdfs,
+  onMergeUploadedPdfs,
   onSelectTemplate,
   onChangeFontFamily,
   onUpdateRecord,
@@ -184,15 +196,32 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
               Preview ({selectedRecords.length})
             </button>
 
+            {mergeablePdfCount > 0 && (
+              <button
+                type="button"
+                disabled={mergingPdfs}
+                onClick={onMergeUploadedPdfs}
+                title="Merge all uploaded source label PDFs in order into one single PDF for one-click printing"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+              >
+                <FileStack className="w-3.5 h-3.5 text-blue-700" />
+                {mergingPdfs
+                  ? 'Merging...'
+                  : `Merge Uploaded PDFs (${mergeablePdfCount})`}
+              </button>
+            )}
+
             <button
               type="button"
               disabled={selectedRecords.length === 0 || exportingPdf}
               onClick={() => void handleExportPdf(selectedRecords)}
-              title="Download exact physical mm multi-page PDF ready to print on 4B-2054N"
+              title="Merge all generated stickers into one multi-page exact-mm PDF ready to print on 4B-2054N"
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
             >
               <FileDown className="w-3.5 h-3.5" />
-              {exportingPdf ? 'Generating PDF...' : `Download Print PDF (${selectedRecords.length})`}
+              {exportingPdf
+                ? 'Merging Stickers...'
+                : `Merged Sticker PDF (${selectedRecords.length})`}
             </button>
 
             <button
@@ -273,13 +302,23 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
                 value={template.id}
                 onChange={(e) => onSelectTemplate(e.target.value)}
                 aria-label="Sticker template"
-                className="max-w-[215px] px-2.5 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-600"
+                className="max-w-[225px] px-2.5 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-600"
               >
-                {templates.map((tpl) => (
-                  <option key={tpl.id} value={tpl.id}>
-                    {tpl.name}
-                  </option>
-                ))}
+                {TEMPLATE_CATEGORIES.filter((c) => c.id !== 'all').map((cat) => {
+                  const groupItems = templates.filter(
+                    (tpl) => getTemplateCategory(tpl) === cat.id
+                  );
+                  if (groupItems.length === 0) return null;
+                  return (
+                    <optgroup key={cat.id} label={cat.label}>
+                      {groupItems.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
               </select>
             </label>
 

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Menu, Printer, X } from 'lucide-react';
+import { Menu, Moon, Printer, Sun, X } from 'lucide-react';
 import {
   LabelRecord,
   LabelTemplate,
@@ -34,9 +34,28 @@ import { ImportExtractWorkspace } from './components/ImportExtractWorkspace';
 import { PreviewPrintWorkspace } from './components/PreviewPrintWorkspace';
 import { ThermalLabelRenderer } from './components/ThermalLabelRenderer';
 import { PrintJobModal } from './components/PrintJobModal';
+import { MergedPdfModal } from './components/MergedPdfModal';
+import {
+  clearUploadedPdfBytes,
+  countMergeablePdfs,
+  MergedPdfResult,
+  mergeUploadedLabelPdfs,
+  unregisterUploadedPdfBytes,
+} from './utils/pdfMerger';
 
 const RECORDS_STORAGE_KEY = 'thermalbatch_4b2054n_records_v2';
-const PRESET_OVERRIDES_KEY = 'thermalbatch_4b2054n_preset_overrides_v3';
+const PRESET_OVERRIDES_KEY = 'thermalbatch_4b2054n_preset_overrides_v4';
+const THEME_STORAGE_KEY = 'thermalbatch_4b2054n_light_theme_v1';
+
+function loadModernLightThemePref(): boolean {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === null) return true;
+    return saved === 'on';
+  } catch {
+    return true;
+  }
+}
 
 function loadPresetTemplates(): LabelTemplate[] {
   try {
@@ -93,6 +112,9 @@ const NAV_ITEMS: { id: WorkspaceSection; label: string; stepNum: string }[] = [
 export default function App() {
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('import');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isModernLightTheme, setIsModernLightTheme] = useState<boolean>(() =>
+    loadModernLightThemePref()
+  );
 
   const [printerConfig, setPrinterConfig] = useState<PrinterConfig>(() => loadPrinterConfig());
 
@@ -103,9 +125,11 @@ export default function App() {
     loadCustomTemplates()
   );
   const [activeTemplateId, setActiveTemplateId] = useState<string>(() => loadActiveTemplateId());
-  const [previewCustomerName, setPreviewCustomerName] = useState('Bharti');
+  const [previewCustomerName, setPreviewCustomerName] = useState('Dev');
 
   const [records, setRecords] = useState<LabelRecord[]>(() => loadSavedRecords());
+  const [mergingPdfs, setMergingPdfs] = useState(false);
+  const [mergedPdfResult, setMergedPdfResult] = useState<MergedPdfResult | null>(null);
 
   const [printQueue, setPrintQueue] = useState<LabelRecord[]>([]);
   const [printJob, setPrintJob] = useState<PrintJobSummary>({
@@ -138,6 +162,15 @@ export default function App() {
   useEffect(() => {
     return () => revokeActivePdfUrl();
   }, [revokeActivePdfUrl]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('theme-dark', !isModernLightTheme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, isModernLightTheme ? 'on' : 'off');
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [isModernLightTheme]);
 
   useEffect(() => {
     savePrinterConfig(printerConfig);
@@ -222,6 +255,7 @@ export default function App() {
   }, []);
 
   const handleDeleteRecord = useCallback((id: string) => {
+    unregisterUploadedPdfBytes(id);
     setRecords((prev) =>
       prev
         .filter((r) => r.id !== id)
@@ -230,9 +264,38 @@ export default function App() {
   }, []);
 
   const handleClearAllRecords = useCallback(() => {
+    clearUploadedPdfBytes();
     setRecords([]);
     setPrintQueue([]);
   }, []);
+
+  const mergeablePdfCount = countMergeablePdfs(records);
+
+  const handleCloseMergedPdf = useCallback(() => {
+    setMergedPdfResult((prev) => {
+      if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+      return null;
+    });
+  }, []);
+
+  const handleMergeUploadedPdfs = useCallback(async () => {
+    if (mergingPdfs) return;
+    setMergingPdfs(true);
+    try {
+      const selectedPdfs = records.filter((r) => r.selected && r.sourceType === 'pdf');
+      const targetList =
+        countMergeablePdfs(selectedPdfs) > 0 ? selectedPdfs : records;
+      const result = await mergeUploadedLabelPdfs(targetList);
+      setMergedPdfResult((prev) => {
+        if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
+        return result;
+      });
+    } catch {
+      // Ignore if no valid mergeable PDFs are available
+    } finally {
+      setMergingPdfs(false);
+    }
+  }, [mergingPdfs, records]);
 
   const handleToggleSelectAll = useCallback((select: boolean) => {
     setRecords((prev) =>
@@ -465,9 +528,9 @@ export default function App() {
 
   return (
     <>
-      <div className="no-print min-h-screen flex flex-col bg-[#F8F9FA] text-[#0F172A]">
+      <div className="no-print app-shell-bg min-h-screen flex flex-col text-[#0F172A]">
         {/* Top Bar Contract: 3 zones separated by gap-8 */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
           <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
             <button
               type="button"
@@ -505,6 +568,31 @@ export default function App() {
             </nav>
 
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isModernLightTheme}
+                onClick={() => setIsModernLightTheme((v) => !v)}
+                title={
+                  isModernLightTheme
+                    ? 'Modern Light Theme is ON — click to switch to Dark Theme'
+                    : 'Dark Theme is ON — click to turn Modern Light Theme ON'
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {isModernLightTheme ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Light: On</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Light: Off</span>
+                  </>
+                )}
+              </button>
+
               <button
                 type="button"
                 onClick={handleHeaderPrimaryPrint}
@@ -620,6 +708,9 @@ export default function App() {
           {activeSection === 'import' && (
             <ImportExtractWorkspace
               records={records}
+              mergeablePdfCount={mergeablePdfCount}
+              mergingPdfs={mergingPdfs}
+              onMergeUploadedPdfs={() => void handleMergeUploadedPdfs()}
               onAppendRecords={handleAppendRecords}
               onUpdateRecord={handleUpdateRecord}
               onReplaceRecords={handleReplaceRecords}
@@ -635,6 +726,9 @@ export default function App() {
               config={printerConfig}
               template={activeTemplate}
               templates={allTemplates}
+              mergeablePdfCount={mergeablePdfCount}
+              mergingPdfs={mergingPdfs}
+              onMergeUploadedPdfs={() => void handleMergeUploadedPdfs()}
               onSelectTemplate={setActiveTemplateId}
               onChangeFontFamily={(fontFamily) =>
                 handleUpdateActiveTemplate({ ...activeTemplate, fontFamily })
@@ -681,6 +775,8 @@ export default function App() {
           });
         }}
       />
+
+      <MergedPdfModal result={mergedPdfResult} onClose={handleCloseMergedPdf} />
 
       {/* DEDICATED EXACT-MILLIMETER THERMAL PRINT CONTAINER */}
       <div className="thermal-print-root" aria-hidden="true">

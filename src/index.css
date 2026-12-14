@@ -10,8 +10,9 @@
 @layer base {
   body {
     font-family: var(--font-sans);
-    background-color: #f8f9fa;
+    background-color: #f4f6fa;
     color: #0f172a;
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
   h1, h2, h3, h4 {
@@ -21,6 +22,163 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   MODERN LIGHT THEME (ON) — Soft elevated white surfaces & airy cool canvas
+   ========================================================================== */
+html:not(.theme-dark) body {
+  background-color: #f4f6fa;
+  color: #0f172a;
+}
+
+html:not(.theme-dark) .app-shell-bg {
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+}
+
+html:not(.theme-dark) section.bg-white,
+html:not(.theme-dark) article.bg-white {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.025);
+}
+
+/* ==========================================================================
+   MODERN DARK THEME (LIGHT THEME OFF) — Deep slate surfaces, thermal paper preserved
+   ========================================================================== */
+html.theme-dark {
+  color-scheme: dark;
+}
+
+html.theme-dark body {
+  background-color: #0b1120;
+  color: #f1f5f9;
+}
+
+html.theme-dark .app-shell-bg {
+  background: #0b1120;
+  color: #f1f5f9;
+}
+
+html.theme-dark header,
+html.theme-dark footer,
+html.theme-dark .bg-white:not(.thermal-sticker-surface) {
+  background-color: #111827 !important;
+}
+
+html.theme-dark .bg-slate-50,
+html.theme-dark .bg-slate-50\/50,
+html.theme-dark .bg-slate-50\/60,
+html.theme-dark .bg-slate-50\/70 {
+  background-color: #162032 !important;
+}
+
+html.theme-dark .bg-slate-100,
+html.theme-dark .bg-slate-100\/70 {
+  background-color: #1e293b !important;
+}
+
+html.theme-dark .bg-blue-50\/40,
+html.theme-dark .bg-blue-50\/60,
+html.theme-dark .bg-blue-50\/70 {
+  background-color: rgba(37, 99, 235, 0.16) !important;
+}
+
+html.theme-dark .bg-amber-50,
+html.theme-dark .bg-amber-50\/70 {
+  background-color: rgba(217, 119, 6, 0.16) !important;
+}
+
+html.theme-dark .border-slate-100 {
+  border-color: #1e293b !important;
+}
+
+html.theme-dark .border-slate-200 {
+  border-color: #243045 !important;
+}
+
+html.theme-dark .border-slate-300 {
+  border-color: #334155 !important;
+}
+
+html.theme-dark .border-blue-200 {
+  border-color: rgba(59, 130, 246, 0.4) !important;
+}
+
+html.theme-dark .border-amber-200,
+html.theme-dark .border-amber-300 {
+  border-color: rgba(245, 158, 11, 0.4) !important;
+}
+
+html.theme-dark .divide-slate-100 > :not(:first-child) {
+  border-color: #1e293b !important;
+}
+
+html.theme-dark .text-slate-900,
+html.theme-dark .text-slate-800 {
+  color: #f1f5f9 !important;
+}
+
+html.theme-dark .text-slate-700 {
+  color: #e2e8f0 !important;
+}
+
+html.theme-dark .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+html.theme-dark .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+html.theme-dark .text-slate-400 {
+  color: #64748b !important;
+}
+
+html.theme-dark .text-blue-700,
+html.theme-dark .text-blue-800 {
+  color: #60a5fa !important;
+}
+
+html.theme-dark .text-emerald-700 {
+  color: #34d399 !important;
+}
+
+html.theme-dark .text-amber-950,
+html.theme-dark .text-amber-900,
+html.theme-dark .text-amber-700 {
+  color: #fbbf24 !important;
+}
+
+html.theme-dark .text-red-700 {
+  color: #f87171 !important;
+}
+
+html.theme-dark .hover\:bg-slate-50:hover,
+html.theme-dark .hover\:bg-slate-100:hover,
+html.theme-dark .hover\:bg-white:hover {
+  background-color: #1e293b !important;
+}
+
+html.theme-dark .hover\:text-slate-900:hover {
+  color: #ffffff !important;
+}
+
+html.theme-dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.theme-dark select,
+html.theme-dark textarea {
+  background-color: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-color: #334155 !important;
+}
+
+html.theme-dark input::placeholder,
+html.theme-dark textarea::placeholder {
+  color: #64748b !important;
+}
+
+/* Physical thermal sticker paper MUST always remain crisp pure white with black ink */
+.thermal-sticker-surface {
+  background-color: #ffffff !important;
+  color: #000000 !important;
 }
 
 /* Base print layout safeguards — exact @page mm dimensions are injected dynamically */
