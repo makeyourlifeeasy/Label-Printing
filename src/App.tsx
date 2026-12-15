@@ -4,6 +4,7 @@ import { Menu, Moon, Printer, Sun, X } from 'lucide-react';
 import {
   LabelRecord,
   LabelTemplate,
+  NameFormattingConfig,
   PrinterConfig,
   PrintJobSummary,
   WorkspaceSection,
@@ -35,6 +36,8 @@ import { PreviewPrintWorkspace } from './components/PreviewPrintWorkspace';
 import { ThermalLabelRenderer } from './components/ThermalLabelRenderer';
 import { PrintJobModal } from './components/PrintJobModal';
 import { MergedPdfModal } from './components/MergedPdfModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   clearUploadedPdfBytes,
   countMergeablePdfs,
@@ -46,6 +49,21 @@ import {
 const RECORDS_STORAGE_KEY = 'thermalbatch_4b2054n_records_v2';
 const PRESET_OVERRIDES_KEY = 'thermalbatch_4b2054n_preset_overrides_v4';
 const THEME_STORAGE_KEY = 'thermalbatch_4b2054n_light_theme_v1';
+const NAME_FORMATTING_KEY = 'thermalbatch_4b2054n_name_fmt_v1';
+
+function loadNameFormattingPref(): NameFormattingConfig {
+  try {
+    const raw = localStorage.getItem(NAME_FORMATTING_KEY);
+    if (!raw) return { firstNameOnly: false, cleanAndTitleCase: true };
+    const parsed = JSON.parse(raw) as Partial<NameFormattingConfig>;
+    return {
+      firstNameOnly: Boolean(parsed.firstNameOnly),
+      cleanAndTitleCase: parsed.cleanAndTitleCase !== false,
+    };
+  } catch {
+    return { firstNameOnly: false, cleanAndTitleCase: true };
+  }
+}
 
 function loadModernLightThemePref(): boolean {
   try {
@@ -115,6 +133,9 @@ export default function App() {
   const [isModernLightTheme, setIsModernLightTheme] = useState<boolean>(() =>
     loadModernLightThemePref()
   );
+  const [nameFormatting, setNameFormatting] = useState<NameFormattingConfig>(() =>
+    loadNameFormattingPref()
+  );
 
   const [printerConfig, setPrinterConfig] = useState<PrinterConfig>(() => loadPrinterConfig());
 
@@ -171,6 +192,14 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [isModernLightTheme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NAME_FORMATTING_KEY, JSON.stringify(nameFormatting));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [nameFormatting]);
 
   useEffect(() => {
     savePrinterConfig(printerConfig);
@@ -387,7 +416,8 @@ export default function App() {
           orderedQueue,
           records.length || orderedQueue.length,
           printerConfig,
-          activeTemplate
+          activeTemplate,
+          nameFormatting
         ).then(({ blobUrl, filename }) => {
           activePdfBlobUrlRef.current = blobUrl;
           setPrintJob((prev) => ({
@@ -408,15 +438,20 @@ export default function App() {
           : prev
       );
     },
-    [printerConfig, activeTemplate, records.length, revokeActivePdfUrl]
+    [printerConfig, activeTemplate, nameFormatting, records.length, revokeActivePdfUrl]
   );
 
   const handleDownloadQueuedTspl = useCallback(() => {
     if (printQueue.length === 0) return;
-    const tspl = generate4B2054NTsplCommands(printQueue, printerConfig, activeTemplate);
+    const tspl = generate4B2054NTsplCommands(
+      printQueue,
+      printerConfig,
+      activeTemplate,
+      nameFormatting
+    );
     const stamp = new Date().toISOString().slice(0, 10);
     downloadTextFile(tspl, `4B-2054N-labels-${printQueue.length}-${stamp}.prn`);
-  }, [printQueue, printerConfig, activeTemplate]);
+  }, [printQueue, printerConfig, activeTemplate, nameFormatting]);
 
   const buildCalibrationRecord = useCallback((): LabelRecord => {
     const eff = getEffectivePaperDimensions(printerConfig);
@@ -447,9 +482,10 @@ export default function App() {
       [buildCalibrationRecord()],
       1,
       printerConfig,
-      activeTemplate
+      activeTemplate,
+      nameFormatting
     );
-  }, [buildCalibrationRecord, printerConfig, activeTemplate]);
+  }, [buildCalibrationRecord, printerConfig, activeTemplate, nameFormatting]);
 
   const handleDownloadPdfRecords = useCallback(
     async (targets: LabelRecord[]) => {
@@ -459,10 +495,11 @@ export default function App() {
         ordered,
         records.length || ordered.length,
         printerConfig,
-        activeTemplate
+        activeTemplate,
+        nameFormatting
       );
     },
-    [records.length, printerConfig, activeTemplate]
+    [records.length, printerConfig, activeTemplate, nameFormatting]
   );
 
   const handleMarkPrinted = useCallback(() => {
@@ -568,6 +605,8 @@ export default function App() {
             </nav>
 
             <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton />
+
               <button
                 type="button"
                 role="switch"
@@ -708,6 +747,8 @@ export default function App() {
           {activeSection === 'import' && (
             <ImportExtractWorkspace
               records={records}
+              nameFormatting={nameFormatting}
+              onChangeNameFormatting={setNameFormatting}
               mergeablePdfCount={mergeablePdfCount}
               mergingPdfs={mergingPdfs}
               onMergeUploadedPdfs={() => void handleMergeUploadedPdfs()}
@@ -726,10 +767,13 @@ export default function App() {
               config={printerConfig}
               template={activeTemplate}
               templates={allTemplates}
+              nameFormatting={nameFormatting}
+              onChangeNameFormatting={setNameFormatting}
               mergeablePdfCount={mergeablePdfCount}
               mergingPdfs={mergingPdfs}
               onMergeUploadedPdfs={() => void handleMergeUploadedPdfs()}
               onSelectTemplate={setActiveTemplateId}
+              onUpdateTemplate={handleUpdateActiveTemplate}
               onChangeFontFamily={(fontFamily) =>
                 handleUpdateActiveTemplate({ ...activeTemplate, fontFamily })
               }
@@ -756,6 +800,8 @@ export default function App() {
           </div>
         </footer>
       </div>
+
+      <OfflineIndicator />
 
       <PrintJobModal
         job={printJob}
@@ -787,6 +833,7 @@ export default function App() {
             totalInBatch={records.length || printQueue.length}
             config={printerConfig}
             template={activeTemplate}
+            nameFormatting={nameFormatting}
             mode="print"
           />
         ))}

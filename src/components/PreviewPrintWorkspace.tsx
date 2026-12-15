@@ -6,19 +6,28 @@ import {
   Eye,
   FileDown,
   FileStack,
+  Frame,
+  Image as ImageIcon,
   LayoutGrid,
   List,
+  Minus,
+  Plus,
   Printer,
   RotateCcw,
   Search,
+  Sparkles,
   Square,
   Trash2,
+  Type,
+  User,
   X,
 } from 'lucide-react';
 import {
   LabelRecord,
   LabelTemplate,
+  NameFormattingConfig,
   PrinterConfig,
+  StickerBorderStyle,
   TemplateFontFamily,
 } from '../types/label';
 import {
@@ -27,7 +36,11 @@ import {
   TEMPLATE_CATEGORIES,
   TEMPLATE_FONT_OPTIONS,
 } from '../data/presets';
-import { detectDuplicateNames } from '../utils/nameExtractor';
+import { detectDuplicateNames, formatCustomerNameForSticker } from '../utils/nameExtractor';
+import {
+  resolveTemplateBorderStyle,
+  STICKER_BORDER_STYLES,
+} from '../utils/stickerBorderRenderer';
 import { downloadTextFile, generate4B2054NTsplCommands } from '../utils/tsplGenerator';
 import { ThermalLabelRenderer } from './ThermalLabelRenderer';
 
@@ -36,10 +49,13 @@ interface PreviewPrintWorkspaceProps {
   config: PrinterConfig;
   template: LabelTemplate;
   templates: LabelTemplate[];
+  nameFormatting: NameFormattingConfig;
+  onChangeNameFormatting: (next: NameFormattingConfig) => void;
   mergeablePdfCount: number;
   mergingPdfs: boolean;
   onMergeUploadedPdfs: () => void;
   onSelectTemplate: (templateId: string) => void;
+  onUpdateTemplate: (updated: LabelTemplate) => void;
   onChangeFontFamily: (font: TemplateFontFamily) => void;
   onUpdateRecord: (id: string, patch: Partial<LabelRecord>) => void;
   onDeleteRecord: (id: string) => void;
@@ -56,10 +72,13 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
   config,
   template,
   templates,
+  nameFormatting,
+  onChangeNameFormatting,
   mergeablePdfCount,
   mergingPdfs,
   onMergeUploadedPdfs,
   onSelectTemplate,
+  onUpdateTemplate,
   onChangeFontFamily,
   onUpdateRecord,
   onDeleteRecord,
@@ -116,10 +135,36 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
     });
   }, [orderedRecords, statusFilter, searchQuery]);
 
+  const activeBorderStyle = resolveTemplateBorderStyle(template);
+
+  const handleQuickImageSizeChange = (nextWidthMm: number) => {
+    const img = template.image;
+    if (!img) return;
+    const ratio = img.aspectRatio > 0 ? img.aspectRatio : img.widthMm / Math.max(1, img.heightMm);
+    const clampedW = Math.max(4, Math.min(effective.widthMm, Math.round(nextWidthMm * 10) / 10));
+    const linkedH = Math.max(
+      4,
+      Math.min(effective.heightMm, Math.round((clampedW / Math.max(0.1, ratio)) * 10) / 10)
+    );
+    onUpdateTemplate({
+      ...template,
+      image: { ...img, widthMm: clampedW, heightMm: linkedH },
+    });
+  };
+
+  const handleQuickBorderStyleChange = (style: StickerBorderStyle) => {
+    onUpdateTemplate({
+      ...template,
+      borderStyle: style,
+      showBorder: style !== 'none',
+      borderThicknessMm: template.borderThicknessMm || 0.6,
+    });
+  };
+
   const handleExportTspl = () => {
     const queue = selectedRecords.length > 0 ? selectedRecords : readyRecords;
     if (queue.length === 0) return;
-    const tspl = generate4B2054NTsplCommands(queue, config, template);
+    const tspl = generate4B2054NTsplCommands(queue, config, template, nameFormatting);
     const stamp = new Date().toISOString().slice(0, 10);
     downloadTextFile(tspl, `4B-2054N-labels-${queue.length}-${stamp}.prn`);
   };
@@ -339,6 +384,48 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
               </select>
             </label>
 
+            <button
+              type="button"
+              role="switch"
+              aria-checked={nameFormatting.firstNameOnly}
+              onClick={() =>
+                onChangeNameFormatting({
+                  ...nameFormatting,
+                  firstNameOnly: !nameFormatting.firstNameOnly,
+                })
+              }
+              title='Toggle First Name Only on stickers (e.g. "Mr. Rahul Sharma" → "Rahul")'
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                nameFormatting.firstNameOnly
+                  ? 'bg-blue-700 text-white border-blue-700 hover:bg-blue-800'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <User className="w-3.5 h-3.5" />
+              First Name Only
+            </button>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={nameFormatting.cleanAndTitleCase}
+              onClick={() =>
+                onChangeNameFormatting({
+                  ...nameFormatting,
+                  cleanAndTitleCase: !nameFormatting.cleanAndTitleCase,
+                })
+              }
+              title='Strip "Mr./Mrs./Dr./Shri/M/s" and fix ALL CAPS into Title Case'
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                nameFormatting.cleanAndTitleCase
+                  ? 'bg-blue-700 text-white border-blue-700 hover:bg-blue-800'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Clean Names
+            </button>
+
             <div className="relative min-w-[175px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -400,6 +487,145 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
                 <List className="w-3.5 h-3.5" />
               </button>
             </div>
+          </div>
+        </div>
+
+        {/* Live Quick Sticker Adjust Bar: Image Size, Name Font Size & Border Style */}
+        <div className="pt-3.5 border-t border-slate-100 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs">
+          {template.image?.dataUrl && (
+            <div className="inline-flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 font-medium text-slate-600 whitespace-nowrap">
+                <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
+                Image Size
+              </span>
+              <button
+                type="button"
+                onClick={() => handleQuickImageSizeChange(template.image!.widthMm - 2)}
+                aria-label="Decrease sticker image size"
+                className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
+              <input
+                type="range"
+                min={6}
+                max={effective.widthMm}
+                step={0.5}
+                value={template.image.widthMm}
+                onChange={(e) => handleQuickImageSizeChange(parseFloat(e.target.value))}
+                aria-label="Sticker image size"
+                className="w-24 sm:w-28 accent-blue-700"
+              />
+              <button
+                type="button"
+                onClick={() => handleQuickImageSizeChange(template.image!.widthMm + 2)}
+                aria-label="Increase sticker image size"
+                className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+              <span className="font-mono text-[11px] font-medium text-slate-700 tabular-nums w-12">
+                {template.image.widthMm}mm
+              </span>
+            </div>
+          )}
+
+          <div className="inline-flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 font-medium text-slate-600 whitespace-nowrap">
+              <Type className="w-3.5 h-3.5 text-slate-400" />
+              Name Size
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateTemplate({
+                  ...template,
+                  nameFontSizePt: Math.max(8, template.nameFontSizePt - 1),
+                })
+              }
+              aria-label="Decrease name font size"
+              className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+            <input
+              type="range"
+              min={8}
+              max={48}
+              step={1}
+              value={template.nameFontSizePt}
+              onChange={(e) =>
+                onUpdateTemplate({
+                  ...template,
+                  nameFontSizePt: Number(e.target.value),
+                })
+              }
+              aria-label="Customer name font size"
+              className="w-24 sm:w-28 accent-blue-700"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateTemplate({
+                  ...template,
+                  nameFontSizePt: Math.min(48, template.nameFontSizePt + 1),
+                })
+              }
+              aria-label="Increase name font size"
+              className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
+            <span className="font-mono text-[11px] font-medium text-slate-700 tabular-nums w-9">
+              {template.nameFontSizePt}pt
+            </span>
+          </div>
+
+          <div className="inline-flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 font-medium text-slate-600 whitespace-nowrap">
+                <Frame className="w-3.5 h-3.5 text-slate-400" />
+                Border
+              </span>
+              <select
+                value={activeBorderStyle}
+                onChange={(e) =>
+                  handleQuickBorderStyleChange(e.target.value as StickerBorderStyle)
+                }
+                aria-label="Sticker border style"
+                className="px-2.5 py-1 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-600"
+              >
+                {STICKER_BORDER_STYLES.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {activeBorderStyle !== 'none' && (
+              <div className="inline-flex items-center gap-1.5">
+                <input
+                  type="range"
+                  min={0.3}
+                  max={1.8}
+                  step={0.1}
+                  value={template.borderThicknessMm}
+                  onChange={(e) =>
+                    onUpdateTemplate({
+                      ...template,
+                      borderThicknessMm: parseFloat(e.target.value),
+                    })
+                  }
+                  aria-label="Border thickness"
+                  title="Adjust border line thickness"
+                  className="w-16 accent-blue-700"
+                />
+                <span className="font-mono text-[11px] text-slate-600 tabular-nums">
+                  {template.borderThicknessMm.toFixed(1)}mm
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -470,6 +696,7 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
                     totalInBatch={records.length}
                     config={config}
                     template={template}
+                    nameFormatting={nameFormatting}
                     mode="preview"
                     maxPreviewWidthPx={160}
                     maxPreviewHeightPx={140}
@@ -610,6 +837,20 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
                         }
                         className="w-full px-2 py-1 text-sm font-medium border border-transparent hover:border-slate-200 focus:border-blue-600 rounded focus:outline-none bg-transparent focus:bg-white"
                       />
+                      {(() => {
+                        const formatted = formatCustomerNameForSticker(
+                          rec.customerName,
+                          nameFormatting
+                        );
+                        if (formatted && formatted !== rec.customerName.trim()) {
+                          return (
+                            <span className="block px-2 text-[11px] text-blue-700">
+                              Prints as: <strong>{formatted}</strong>
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
                     </td>
                     <td className="py-2 px-3">
                       <input
@@ -710,6 +951,7 @@ export const PreviewPrintWorkspace: React.FC<PreviewPrintWorkspaceProps> = ({
                     totalInBatch={records.length}
                     config={config}
                     template={template}
+                    nameFormatting={nameFormatting}
                     mode="preview"
                     maxPreviewWidthPx={420}
                     maxPreviewHeightPx={340}

@@ -1,4 +1,9 @@
-import { ExtractedLineCandidate, ExtractionStrategy, LabelRecord } from '../types/label';
+import {
+  ExtractedLineCandidate,
+  ExtractionStrategy,
+  LabelRecord,
+  NameFormattingConfig,
+} from '../types/label';
 
 const NOISE_HEADER_PATTERNS = [
   /^(tax\s+)?invoice$/i,
@@ -530,3 +535,104 @@ export function detectDuplicateNames(records: LabelRecord[]): DuplicateSummary {
     duplicateExtraCount,
   };
 }
+
+const HONORIFIC_PREFIX_RX =
+  /^(?:(?:mr|mrs|ms|miss|mx|dr|prof|er|engr|shri|smt|sri|kumari|km|master|mst|m\/s|c\/o|s\/o|d\/o|w\/o|attn|to)\b\.?\s*[:\-–—]?\s*)+/i;
+
+export function stripNameHonorifics(raw: string): string {
+  return raw
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s:;\-–—•·|,]+/, '')
+    .replace(HONORIFIC_PREFIX_RX, '')
+    .replace(/^[\s:;\-–—•·|,]+/, '')
+    .replace(/[\s:;\-–—•·|,]+$/, '')
+    .trim();
+}
+
+function titleCaseSubWord(segment: string): string {
+  if (!segment) return segment;
+  // Single-letter initial like "k." or "k" -> "K." / "K"
+  if (/^[A-Za-z]\.?$/.test(segment)) {
+    return segment.toUpperCase();
+  }
+  const hasLower = /[a-z\u00E0-\u024F]/.test(segment);
+  const hasUpper = /[A-Z\u00C0-\u022F]/.test(segment);
+  // Preserve intentional mixed casing such as McDonald or DeSilva
+  if (hasLower && hasUpper && !/^[a-z]/.test(segment)) {
+    return segment;
+  }
+  return segment.charAt(0).toUpperCase() + segment.slice(1).toLowerCase();
+}
+
+function toSmartTitleCaseWord(word: string): string {
+  // Handle hyphenated or apostrophe names like O'CONNOR or JEAN-LUC
+  return word
+    .split(/([\-'])/)
+    .map((part) => (part === '-' || part === "'" ? part : titleCaseSubWord(part)))
+    .join('');
+}
+
+/**
+ * Removes shipping honorifics (Mr., Mrs., Dr., Shri, Smt., M/s, C/o), stray
+ * punctuation, extra whitespace, and normalizes ALL-CAPS or all-lowercase
+ * courier names into clean Title Case.
+ */
+export function cleanupCustomerName(raw: string): string {
+  const withoutTitles = stripNameHonorifics(raw)
+    .replace(/\s*\([^)]*\)\s*$/g, (m) => (/\(\d+\)$/.test(m.trim()) ? m : ''))
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!withoutTitles) return raw.trim();
+
+  return withoutTitles
+    .split(' ')
+    .filter(Boolean)
+    .map(toSmartTitleCaseWord)
+    .join(' ');
+}
+
+/**
+ * Extracts a friendly first name for personal thank-you & gift stickers:
+ * - Strips titles first ("Mr. Rahul Sharma" -> "Rahul")
+ * - Skips leading single-letter initials common in Indian addresses
+ *   ("K. Anitha" -> "Anitha", "S. P. Karthik" -> "Karthik")
+ */
+export function extractFirstName(raw: string): string {
+  const withoutTitles = stripNameHonorifics(raw);
+  if (!withoutTitles) return raw.trim();
+
+  const tokens = withoutTitles
+    .split(/\s+/)
+    .map((t) => t.replace(/^[,;:\-]+|[,;:\-]+$/g, ''))
+    .filter(Boolean);
+
+  if (tokens.length === 0) return withoutTitles;
+  if (tokens.length === 1) return tokens[0].replace(/\.+$/, '') || tokens[0];
+
+  // Skip leading single/double dot-separated initials like "K." or "A.K." if a real word follows
+  const isInitialToken = (t: string) => /^(?:[A-Za-z]\.?){1,2}$/.test(t);
+  const firstRealWord = tokens.find((t) => !isInitialToken(t) && /[A-Za-z\u00C0-\u024F]{2,}/.test(t));
+
+  const chosen = firstRealWord || tokens[0];
+  return chosen.replace(/[.,;:\-]+$/, '') || chosen;
+}
+
+export function formatCustomerNameForSticker(
+  raw: string,
+  formatting?: NameFormattingConfig
+): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (!formatting) return trimmed;
+
+  let result = formatting.cleanAndTitleCase ? cleanupCustomerName(trimmed) : trimmed;
+  if (formatting.firstNameOnly) {
+    result = extractFirstName(result);
+    if (formatting.cleanAndTitleCase) {
+      result = toSmartTitleCaseWord(result);
+    }
+  }
+  return result || trimmed;
+}
+

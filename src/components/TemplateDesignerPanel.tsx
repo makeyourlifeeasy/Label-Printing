@@ -8,6 +8,7 @@ import {
   Copy,
   ImagePlus,
   Link2,
+  Minus,
   Plus,
   Save,
   Trash2,
@@ -17,6 +18,7 @@ import {
   FontWeightOption,
   LabelTemplate,
   PrinterConfig,
+  StickerBorderStyle,
   TemplateCategory,
   TemplateImageColorMode,
   TemplateImageConfig,
@@ -30,6 +32,11 @@ import {
   TEMPLATE_CATEGORIES,
   TEMPLATE_FONT_OPTIONS,
 } from '../data/presets';
+import {
+  resolveTemplateBorderStyle,
+  STICKER_BORDER_STYLES,
+} from '../utils/stickerBorderRenderer';
+import { StickerBorderSvg } from './StickerBorderSvg';
 import { ThermalLabelRenderer } from './ThermalLabelRenderer';
 
 interface TemplateDesignerPanelProps {
@@ -230,6 +237,29 @@ export const TemplateDesignerPanel: React.FC<TemplateDesignerPanelProps> = ({
     } else {
       updateImageConfig({ heightMm: clampedH });
     }
+  };
+
+  const handleProportionalImageSizeChange = (nextWidthMm: number) => {
+    const img = activeTemplate.image;
+    if (!img) return;
+    const ratio = img.aspectRatio > 0 ? img.aspectRatio : img.widthMm / Math.max(1, img.heightMm);
+    const clampedW = Math.max(4, Math.min(effective.widthMm, Math.round(nextWidthMm * 10) / 10));
+    const linkedH = Math.max(
+      4,
+      Math.min(effective.heightMm, Math.round((clampedW / Math.max(0.1, ratio)) * 10) / 10)
+    );
+    updateImageConfig({ widthMm: clampedW, heightMm: linkedH });
+  };
+
+  const activeBorderStyle = resolveTemplateBorderStyle(activeTemplate);
+
+  const handleSelectBorderStyle = (style: StickerBorderStyle) => {
+    onUpdateActiveTemplate({
+      ...activeTemplate,
+      borderStyle: style,
+      showBorder: style !== 'none',
+      borderThicknessMm: activeTemplate.borderThicknessMm || 0.6,
+    });
   };
 
   const previewRecord = {
@@ -614,7 +644,75 @@ export const TemplateDesignerPanel: React.FC<TemplateDesignerPanelProps> = ({
                   </button>
                 </div>
 
-                {/* Image Width & Height Resize Sliders */}
+                {/* Quick Overall Image Size Slider + Presets */}
+                <div className="p-3 bg-white border border-slate-200 rounded-md space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-slate-800">
+                      Image Size (Quick Scale)
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      {(
+                        [
+                          ['S', 0.42],
+                          ['M', 0.6],
+                          ['L', 0.76],
+                          ['XL', 0.9],
+                        ] as const
+                      ).map(([label, ratio]) => (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() =>
+                            handleProportionalImageSizeChange(
+                              Math.round(effective.widthMm * ratio * 10) / 10
+                            )
+                          }
+                          className="px-2 py-0.5 text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 rounded transition-colors cursor-pointer"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                      <span className="ml-1 text-xs font-mono font-semibold text-blue-700 tabular-nums">
+                        {activeTemplate.image.widthMm} × {activeTemplate.image.heightMm} mm
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleProportionalImageSizeChange(activeTemplate.image!.widthMm - 2)
+                      }
+                      aria-label="Decrease image size"
+                      className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="range"
+                      min={6}
+                      max={effective.widthMm}
+                      step={0.5}
+                      value={activeTemplate.image.widthMm}
+                      onChange={(e) =>
+                        handleProportionalImageSizeChange(parseFloat(e.target.value))
+                      }
+                      className="flex-1 accent-blue-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleProportionalImageSizeChange(activeTemplate.image!.widthMm + 2)
+                      }
+                      aria-label="Increase image size"
+                      className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Exact Width & Height Resize Sliders */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <div className="flex items-center justify-between mb-1">
@@ -854,7 +952,6 @@ export const TemplateDesignerPanel: React.FC<TemplateDesignerPanelProps> = ({
                   ['showSequenceNumber', 'Sequence (#001/050)'],
                   ['showDate', 'Print Date'],
                   ['showBarcode', 'Code128 Barcode'],
-                  ['showBorder', config.shape === 'round' ? 'Circular Border' : 'Outer Border'],
                   ['uppercaseName', 'Uppercase Name'],
                 ] as const
               ).map(([field, label]) => (
@@ -871,6 +968,86 @@ export const TemplateDesignerPanel: React.FC<TemplateDesignerPanelProps> = ({
                   <span>{label}</span>
                 </label>
               ))}
+            </div>
+          </div>
+
+          {/* STICKER BORDER STYLE PICKER & THICKNESS */}
+          <div className="pt-5 border-t border-slate-100 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-semibold text-slate-800">
+                  Sticker Border Style ({config.shape === 'round' ? 'Round' : 'Square / Rect'})
+                </h4>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Choose a decorative frame around the sticker — prints crisp in high-DPI black ink.
+                </p>
+              </div>
+              {activeBorderStyle !== 'none' && (
+                <div className="flex items-center gap-2">
+                  <label className="text-[11px] text-slate-600 whitespace-nowrap">
+                    Thickness
+                  </label>
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={1.8}
+                    step={0.1}
+                    value={activeTemplate.borderThicknessMm}
+                    onChange={(e) => patch('borderThicknessMm', parseFloat(e.target.value))}
+                    className="w-24 accent-blue-700"
+                  />
+                  <span className="text-[11px] font-mono font-medium text-slate-800 tabular-nums w-11 text-right">
+                    {activeTemplate.borderThicknessMm.toFixed(1)}mm
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+              {STICKER_BORDER_STYLES.map((opt) => {
+                const isSelected = activeBorderStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectBorderStyle(opt.id)}
+                    className={`flex flex-col items-center gap-1.5 p-2 rounded-md border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-blue-600 bg-blue-50/60 ring-1 ring-blue-600'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div
+                      className={`thermal-sticker-surface relative w-11 h-11 bg-white border border-slate-200 flex items-center justify-center overflow-hidden ${
+                        config.shape === 'round' ? 'rounded-full' : 'rounded-xs'
+                      }`}
+                    >
+                      <div className="relative w-9 h-9">
+                        <StickerBorderSvg
+                          style={opt.id}
+                          isRound={config.shape === 'round'}
+                          widthMm={28}
+                          heightMm={28}
+                          thicknessMm={0.65}
+                          inkColor="#0F172A"
+                        />
+                        {opt.id === 'none' && (
+                          <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono text-slate-400">
+                            Off
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[11px] font-medium truncate max-w-full ${
+                        isSelected ? 'text-blue-800' : 'text-slate-700'
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -979,22 +1156,44 @@ export const TemplateDesignerPanel: React.FC<TemplateDesignerPanelProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs text-slate-600">
-                    {activeTemplate.autoFitText ? 'Max Name Size (pt)' : 'Fixed Name Size (pt)'}
+                  <label className="text-xs font-medium text-slate-700">
+                    {activeTemplate.autoFitText ? 'Name Font Size (Max pt)' : 'Name Font Size (Fixed pt)'}
                   </label>
-                  <span className="text-xs font-mono font-medium text-slate-900 tabular-nums">
+                  <span className="text-xs font-mono font-semibold text-blue-700 tabular-nums">
                     {activeTemplate.nameFontSizePt} pt
                   </span>
                 </div>
-                <input
-                  type="range"
-                  min={8}
-                  max={44}
-                  step={1}
-                  value={activeTemplate.nameFontSizePt}
-                  onChange={(e) => patch('nameFontSizePt', Number(e.target.value))}
-                  className="w-full accent-blue-700"
-                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patch('nameFontSizePt', Math.max(8, activeTemplate.nameFontSizePt - 1))
+                    }
+                    aria-label="Decrease name font size"
+                    className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="range"
+                    min={8}
+                    max={48}
+                    step={1}
+                    value={activeTemplate.nameFontSizePt}
+                    onChange={(e) => patch('nameFontSizePt', Number(e.target.value))}
+                    className="flex-1 accent-blue-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patch('nameFontSizePt', Math.min(48, activeTemplate.nameFontSizePt + 1))
+                    }
+                    aria-label="Increase name font size"
+                    className="p-1 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
               <div>

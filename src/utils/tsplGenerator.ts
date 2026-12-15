@@ -1,5 +1,12 @@
-import { LabelRecord, LabelTemplate, PrinterConfig } from '../types/label';
+import {
+  LabelRecord,
+  LabelTemplate,
+  NameFormattingConfig,
+  PrinterConfig,
+} from '../types/label';
 import { getEffectivePaperDimensions } from '../data/presets';
+import { formatCustomerNameForSticker } from './nameExtractor';
+import { resolveTemplateBorderStyle } from './stickerBorderRenderer';
 
 const PRINT_STYLE_ELEMENT_ID = 'thermal-batch-4b2054n-page-style';
 
@@ -49,7 +56,8 @@ function escapeTsplString(text: string): string {
 export function generate4B2054NTsplCommands(
   records: LabelRecord[],
   config: PrinterConfig,
-  template: LabelTemplate
+  template: LabelTemplate,
+  nameFormatting?: NameFormattingConfig
 ): string {
   const { widthMm, heightMm } = getEffectivePaperDimensions(config);
   const dotsPerMm = 8; // 203 DPI = 8 dots/mm
@@ -89,16 +97,35 @@ export function generate4B2054NTsplCommands(
   records.forEach((rec, idx) => {
     lines.push('CLS');
 
-    if (template.showBorder) {
+    const activeBorder = resolveTemplateBorderStyle(template);
+    if (activeBorder !== 'none') {
       const mL = Math.round(config.marginLeftMm * dotsPerMm);
       const mT = Math.round(config.marginTopMm * dotsPerMm);
+      const strokeDots = Math.max(2, Math.round(template.borderThicknessMm * dotsPerMm));
+      const isDoubleBorder =
+        activeBorder === 'double' ||
+        activeBorder === 'thick-thin' ||
+        activeBorder === 'corner-ornate';
+
       if (isRound) {
         const diam = Math.max(32, widthDots - mL * 2);
-        lines.push(`CIRCLE ${mL},${mT},${diam},3`);
+        lines.push(`CIRCLE ${mL},${mT},${diam},${strokeDots}`);
+        if (isDoubleBorder && diam > 48) {
+          const inset = strokeDots + 8;
+          lines.push(
+            `CIRCLE ${mL + inset},${mT + inset},${diam - inset * 2},${Math.max(2, Math.round(strokeDots * 0.6))}`
+          );
+        }
       } else {
         const mR = widthDots - Math.round(config.marginRightMm * dotsPerMm);
         const mB = heightDots - Math.round(config.marginBottomMm * dotsPerMm);
-        lines.push(`BOX ${mL},${mT},${mR},${mB},3`);
+        lines.push(`BOX ${mL},${mT},${mR},${mB},${strokeDots}`);
+        if (isDoubleBorder && mR - mL > 48 && mB - mT > 48) {
+          const inset = strokeDots + 8;
+          lines.push(
+            `BOX ${mL + inset},${mT + inset},${mR - inset},${mB - inset},${Math.max(2, Math.round(strokeDots * 0.6))}`
+          );
+        }
       }
     }
 
@@ -111,7 +138,8 @@ export function generate4B2054NTsplCommands(
       cursorY += 28;
     }
 
-    const displayNameRaw = `${template.namePrefix}${rec.customerName || 'UNNAMED'}${template.nameSuffix}`;
+    const formattedName = formatCustomerNameForSticker(rec.customerName || '', nameFormatting);
+    const displayNameRaw = `${template.namePrefix}${formattedName || 'UNNAMED'}${template.nameSuffix}`;
     const displayName = template.uppercaseName ? displayNameRaw.toUpperCase() : displayNameRaw;
 
     const fontScale = displayName.length > 16 || widthMm <= 55 ? 1 : 2;

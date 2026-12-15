@@ -3,10 +3,14 @@ import JsBarcode from 'jsbarcode';
 import {
   LabelRecord,
   LabelTemplate,
+  NameFormattingConfig,
   PrinterConfig,
   TemplateImageColorMode,
 } from '../types/label';
 import { getEffectivePaperDimensions, getFontOption } from '../data/presets';
+import { formatCustomerNameForSticker } from '../utils/nameExtractor';
+import { resolveTemplateBorderStyle } from '../utils/stickerBorderRenderer';
+import { StickerBorderSvg } from './StickerBorderSvg';
 
 interface ThermalLabelRendererProps {
   record: Pick<
@@ -16,6 +20,7 @@ interface ThermalLabelRendererProps {
   totalInBatch: number;
   config: PrinterConfig;
   template: LabelTemplate;
+  nameFormatting?: NameFormattingConfig;
   mode: 'preview' | 'print';
   maxPreviewWidthPx?: number;
   maxPreviewHeightPx?: number;
@@ -54,11 +59,11 @@ function computeAutoFitFontSizePt(
   const longestWord = Math.max(...text.trim().split(/\s+/).map((w) => w.length), 1);
   const effectiveChars = Math.max(charsPerLine, longestWord);
 
-  const widthAllowance = isRound ? 0.88 : 0.92;
+  const widthAllowance = isRound ? 0.9 : 0.94;
   const widthLimitPt =
     (usableWidthMm * widthAllowance) / (effectiveChars * 0.3528 * charWidthFactor);
-  const heightBudgetMm = hasExtraBlocks ? usableHeightMm * 0.46 : usableHeightMm * 0.78;
-  const heightLimitPt = (heightBudgetMm / maxLines) / (0.3528 * 1.18);
+  const heightBudgetMm = hasExtraBlocks ? usableHeightMm * 0.56 : usableHeightMm * 0.88;
+  const heightLimitPt = (heightBudgetMm / maxLines) / (0.3528 * 1.15);
 
   const computed = Math.min(basePt, widthLimitPt, heightLimitPt);
   return Math.max(6.5, Math.round(computed * 10) / 10);
@@ -108,6 +113,7 @@ export const ThermalLabelRenderer: React.FC<ThermalLabelRendererProps> = ({
   totalInBatch,
   config,
   template,
+  nameFormatting,
   mode,
   maxPreviewWidthPx = 360,
   maxPreviewHeightPx = 240,
@@ -128,28 +134,45 @@ export const ThermalLabelRenderer: React.FC<ThermalLabelRendererProps> = ({
     return Math.min(scaleW, scaleH, 1.4);
   }, [mode, maxPreviewWidthPx, maxPreviewHeightPx, physicalPxW, physicalPxH]);
 
+  const borderStyle = resolveTemplateBorderStyle(template);
+  const hasDecorativeBorder =
+    borderStyle === 'double' ||
+    borderStyle === 'thick-thin' ||
+    borderStyle === 'scalloped' ||
+    borderStyle === 'stars' ||
+    borderStyle === 'corner-ornate';
+  const borderClearanceMm =
+    borderStyle === 'none'
+      ? 0
+      : hasDecorativeBorder
+        ? Math.max(1.8, template.borderThicknessMm * 2.4)
+        : Math.max(0.8, template.borderThicknessMm * 1.3);
+
   // Balanced circular safe padding so top artwork + bottom customer name both fit comfortably
   const roundPadTopMm = isRound ? widthMm * 0.055 : 0;
   const roundPadBottomMm = isRound ? widthMm * 0.08 : 0;
   const roundPadXMm = isRound ? widthMm * 0.095 : 0;
 
-  const padTopMm = template.contentPaddingMm + roundPadTopMm;
-  const padBottomMm = template.contentPaddingMm + roundPadBottomMm;
-  const padXMm = template.contentPaddingMm + roundPadXMm;
+  const padTopMm = template.contentPaddingMm + roundPadTopMm + borderClearanceMm;
+  const padBottomMm = template.contentPaddingMm + roundPadBottomMm + borderClearanceMm;
+  const padXMm = template.contentPaddingMm + roundPadXMm + borderClearanceMm;
 
-  const innerBoxWidthMm = Math.max(
+  const printableBoxWidthMm = Math.max(
     10,
-    widthMm - config.marginLeftMm - config.marginRightMm - padXMm * 2
+    widthMm - config.marginLeftMm - config.marginRightMm
   );
-  const innerBoxHeightMm = Math.max(
+  const printableBoxHeightMm = Math.max(
     10,
-    heightMm - config.marginTopMm - config.marginBottomMm - padTopMm - padBottomMm
+    heightMm - config.marginTopMm - config.marginBottomMm
   );
+
+  const innerBoxWidthMm = Math.max(10, printableBoxWidthMm - padXMm * 2);
+  const innerBoxHeightMm = Math.max(10, printableBoxHeightMm - padTopMm - padBottomMm);
 
   const imageCfg = template.image && template.image.dataUrl ? template.image : null;
 
-  // Never let a top/bottom image crush the customer name to 0 height!
-  const maxTopBottomImgH = innerBoxHeightMm * 0.64;
+  // Allow user to size image generously up to 76% of inner height while keeping room for customer name
+  const maxTopBottomImgH = innerBoxHeightMm * 0.76;
   let renderedImgW = imageCfg ? imageCfg.widthMm : 0;
   let renderedImgH = imageCfg ? imageCfg.heightMm : 0;
   if (imageCfg && (imageCfg.position === 'top' || imageCfg.position === 'bottom')) {
@@ -163,7 +186,7 @@ export const ThermalLabelRenderer: React.FC<ThermalLabelRendererProps> = ({
   } else if (imageCfg && imageCfg.position === 'left') {
     const capScale = Math.min(
       1,
-      (innerBoxWidthMm * 0.42) / Math.max(1, imageCfg.widthMm),
+      (innerBoxWidthMm * 0.45) / Math.max(1, imageCfg.widthMm),
       innerBoxHeightMm / Math.max(1, imageCfg.heightMm)
     );
     renderedImgW = Math.round(imageCfg.widthMm * capScale * 10) / 10;
@@ -180,7 +203,11 @@ export const ThermalLabelRenderer: React.FC<ThermalLabelRendererProps> = ({
   const usableWidthMm = Math.max(8, innerBoxWidthMm - imageTakesHorizontal);
   const usableHeightMm = Math.max(6, innerBoxHeightMm - imageTakesVertical);
 
-  const rawDisplayName = `${template.namePrefix}${record.customerName || 'Unnamed Customer'}${template.nameSuffix}`;
+  const formattedCustomerName = formatCustomerNameForSticker(
+    record.customerName || '',
+    nameFormatting
+  );
+  const rawDisplayName = `${template.namePrefix}${formattedCustomerName || 'Unnamed Customer'}${template.nameSuffix}`;
   const displayName = template.uppercaseName ? rawDisplayName.toUpperCase() : rawDisplayName;
 
   const hasHeaderBlock = template.showHeader && template.headerText.trim().length > 0;
@@ -336,7 +363,7 @@ export const ThermalLabelRenderer: React.FC<ThermalLabelRendererProps> = ({
         />
       )}
 
-      {/* Printable area wrapper with border, scaling, and offsets */}
+      {/* Printable area wrapper with vector border, scaling, and offsets */}
       <div
         style={{
           position: 'relative',
@@ -344,9 +371,6 @@ export const ThermalLabelRenderer: React.FC<ThermalLabelRendererProps> = ({
           width: '100%',
           height: '100%',
           boxSizing: 'border-box',
-          border: template.showBorder
-            ? `${Math.max(0.25, template.borderThicknessMm)}mm solid ${inkColor}`
-            : 'none',
           borderRadius: isRound ? '9999px' : '0px',
           paddingTop: `${padTopMm}mm`,
           paddingRight: `${padXMm}mm`,
@@ -360,6 +384,15 @@ export const ThermalLabelRenderer: React.FC<ThermalLabelRendererProps> = ({
           opacity: densityOpacity,
         }}
       >
+        {/* Crisp Vector Border Overlay */}
+        <StickerBorderSvg
+          style={borderStyle}
+          isRound={isRound}
+          widthMm={printableBoxWidthMm}
+          heightMm={printableBoxHeightMm}
+          thicknessMm={template.borderThicknessMm}
+          inkColor={inkColor}
+        />
         {/* Top Image */}
         {renderTemplateImageBlock('top')}
 

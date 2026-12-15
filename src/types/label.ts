@@ -77,6 +77,17 @@ export interface TemplateImageConfig {
 
 export type TemplateCategory = 'thank-you' | 'christmas' | 'god' | 'office' | 'custom';
 
+export type StickerBorderStyle =
+  | 'none'
+  | 'solid'
+  | 'double'
+  | 'thick-thin'
+  | 'dashed'
+  | 'dotted'
+  | 'scalloped'
+  | 'stars'
+  | 'corner-ornate';
+
 export interface LabelTemplate {
   id: string;
   name: string;
@@ -95,6 +106,7 @@ export interface LabelTemplate {
   showDate: boolean;
   showBarcode: boolean;
   showBorder: boolean;
+  borderStyle?: StickerBorderStyle;
   borderThicknessMm: number;
   fontFamily: TemplateFontFamily;
   nameFontSizePt: number;
@@ -155,6 +167,11 @@ export type ExtractionStrategy =
   | 'largest-heading'
   | 'first-line'
   | 'filename';
+
+export interface NameFormattingConfig {
+  firstNameOnly: boolean;
+  cleanAndTitleCase: boolean;
+}
 
 export type WorkspaceSection = 'printer' | 'templates' | 'import' | 'preview';
 

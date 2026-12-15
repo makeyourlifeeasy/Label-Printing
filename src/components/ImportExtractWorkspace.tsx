@@ -11,14 +11,18 @@ import {
   RefreshCw,
   ScanText,
   Search,
+  Sparkles,
   Trash2,
   Upload,
+  User,
   X,
 } from 'lucide-react';
-import { ExtractionStrategy, LabelRecord } from '../types/label';
+import { ExtractionStrategy, LabelRecord, NameFormattingConfig } from '../types/label';
 import {
+  cleanupCustomerName,
   detectDuplicateNames,
   extractUniqueNameFromLines,
+  formatCustomerNameForSticker,
 } from '../utils/nameExtractor';
 import {
   generateSampleBatchPdfFiles,
@@ -38,6 +42,8 @@ type RecordFilter = 'all' | 'ready' | 'review' | 'duplicates' | 'errors';
 
 interface ImportExtractWorkspaceProps {
   records: LabelRecord[];
+  nameFormatting: NameFormattingConfig;
+  onChangeNameFormatting: (next: NameFormattingConfig) => void;
   mergeablePdfCount: number;
   mergingPdfs: boolean;
   onMergeUploadedPdfs: () => void;
@@ -51,6 +57,8 @@ interface ImportExtractWorkspaceProps {
 
 export const ImportExtractWorkspace: React.FC<ImportExtractWorkspaceProps> = ({
   records,
+  nameFormatting,
+  onChangeNameFormatting,
   mergeablePdfCount,
   mergingPdfs,
   onMergeUploadedPdfs,
@@ -479,6 +487,35 @@ export const ImportExtractWorkspace: React.FC<ImportExtractWorkspaceProps> = ({
     setUploadNotice(
       'Appended numeric suffixes to duplicate names while preserving 1-to-1 PDF count.'
     );
+  };
+
+  const dirtyNameCount = useMemo(
+    () =>
+      records.filter((r) => {
+        const raw = r.customerName.trim();
+        return raw.length > 0 && cleanupCustomerName(raw) !== raw;
+      }).length,
+    [records]
+  );
+
+  const handleApplyCleanupToTable = () => {
+    let changed = 0;
+    const cleaned = records.map((r) => {
+      const raw = r.customerName.trim();
+      if (!raw) return r;
+      const next = cleanupCustomerName(raw);
+      if (next !== r.customerName) {
+        changed += 1;
+        return { ...r, customerName: next };
+      }
+      return r;
+    });
+    if (changed > 0) {
+      onReplaceRecords(cleaned);
+      setUploadNotice(
+        `Cleaned ${changed} customer name${changed === 1 ? '' : 's'} (removed prefixes & fixed Title Case).`
+      );
+    }
   };
 
   const filteredRecords = useMemo(() => {
@@ -1104,41 +1141,108 @@ export const ImportExtractWorkspace: React.FC<ImportExtractWorkspaceProps> = ({
           </div>
 
           {records.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <div className="relative flex-1 min-w-[220px] max-w-sm">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search customer name, filename, or #..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:border-blue-600"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
-                {(
-                  [
-                    ['all', `All (${records.length})`],
-                    ['ready', `Ready (${stats.readyCount})`],
-                    ['review', `Review (${stats.reviewCount})`],
-                    ['duplicates', `Duplicates (${duplicateSummary.duplicateRecordIds.size})`],
-                    ['errors', `Errors (${stats.errorCount})`],
-                  ] as const
-                ).map(([mode, label]) => (
+            <div className="space-y-3 pt-2">
+              {/* Name Cleanup & First-Name Only Live Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 bg-slate-50 border border-slate-200 rounded-md">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    key={mode}
                     type="button"
-                    onClick={() => setFilterMode(mode)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-                      filterMode === mode
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                    role="switch"
+                    aria-checked={nameFormatting.firstNameOnly}
+                    onClick={() =>
+                      onChangeNameFormatting({
+                        ...nameFormatting,
+                        firstNameOnly: !nameFormatting.firstNameOnly,
+                      })
+                    }
+                    title='Print only the customer first name on stickers (e.g. "Mr. Rahul Sharma" → "Rahul")'
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      nameFormatting.firstNameOnly
+                        ? 'bg-blue-700 text-white border-blue-700 hover:bg-blue-800'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                     }`}
                   >
-                    {label}
+                    <User className="w-3.5 h-3.5" />
+                    First Name Only: {nameFormatting.firstNameOnly ? 'On' : 'Off'}
                   </button>
-                ))}
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={nameFormatting.cleanAndTitleCase}
+                    onClick={() =>
+                      onChangeNameFormatting({
+                        ...nameFormatting,
+                        cleanAndTitleCase: !nameFormatting.cleanAndTitleCase,
+                      })
+                    }
+                    title='Automatically strip "Mr./Mrs./Dr./Shri/M/s" and convert ALL CAPS to Title Case on stickers'
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      nameFormatting.cleanAndTitleCase
+                        ? 'bg-blue-700 text-white border-blue-700 hover:bg-blue-800'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Clean &amp; Title Case: {nameFormatting.cleanAndTitleCase ? 'On' : 'Off'}
+                  </button>
+
+                  {dirtyNameCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleApplyCleanupToTable}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-white border border-blue-200 rounded-md hover:bg-blue-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Apply Cleanup to Table ({dirtyNameCount})
+                    </button>
+                  )}
+                </div>
+
+                <span className="text-[11px] text-slate-500">
+                  {nameFormatting.firstNameOnly
+                    ? 'Stickers print first name only (full names remain safely stored).'
+                    : nameFormatting.cleanAndTitleCase
+                      ? 'Titles like Mr./Mrs. and ALL CAPS are cleaned automatically on stickers.'
+                      : 'Stickers print names exactly as typed below.'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[220px] max-w-sm">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search customer name, filename, or #..."
+                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
+                  {(
+                    [
+                      ['all', `All (${records.length})`],
+                      ['ready', `Ready (${stats.readyCount})`],
+                      ['review', `Review (${stats.reviewCount})`],
+                      ['duplicates', `Duplicates (${duplicateSummary.duplicateRecordIds.size})`],
+                      ['errors', `Errors (${stats.errorCount})`],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setFilterMode(mode)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                        filterMode === mode
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
@@ -1244,6 +1348,21 @@ export const ImportExtractWorkspace: React.FC<ImportExtractWorkspaceProps> = ({
                                   : 'border-slate-200 bg-white'
                             }`}
                           />
+                          {(() => {
+                            const formatted = formatCustomerNameForSticker(
+                              rec.customerName,
+                              nameFormatting
+                            );
+                            if (formatted && formatted !== rec.customerName.trim()) {
+                              return (
+                                <p className="text-[11px] text-blue-700 mt-1 leading-snug">
+                                  Prints on sticker as:{' '}
+                                  <strong className="font-semibold">{formatted}</strong>
+                                </p>
+                              );
+                            }
+                            return null;
+                          })()}
                           {rec.errorMessage && !rec.customerName.trim() && (
                             <p className="text-[11px] text-red-600 mt-1 leading-snug">
                               {rec.errorMessage}

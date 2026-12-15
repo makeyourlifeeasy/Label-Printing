@@ -1,7 +1,17 @@
 import { jsPDF } from 'jspdf';
 import JsBarcode from 'jsbarcode';
-import { LabelRecord, LabelTemplate, PrinterConfig } from '../types/label';
+import {
+  LabelRecord,
+  LabelTemplate,
+  NameFormattingConfig,
+  PrinterConfig,
+} from '../types/label';
 import { getEffectivePaperDimensions, getFontOption } from '../data/presets';
+import { formatCustomerNameForSticker } from './nameExtractor';
+import {
+  drawStickerBorderOnCanvas,
+  resolveTemplateBorderStyle,
+} from './stickerBorderRenderer';
 
 function loadImageElement(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -104,7 +114,8 @@ function renderLabelToHighDpiCanvas(
   totalInBatch: number,
   config: PrinterConfig,
   template: LabelTemplate,
-  filteredImgCanvas: HTMLCanvasElement | null
+  filteredImgCanvas: HTMLCanvasElement | null,
+  nameFormatting?: NameFormattingConfig
 ): HTMLCanvasElement {
   const { widthMm, heightMm } = getEffectivePaperDimensions(config);
   const PX_PER_MM = 15.748; // 400 DPI for ultra-crisp artwork and typography
@@ -159,22 +170,37 @@ function renderLabelToHighDpiCanvas(
     ctx.restore();
   }
 
-  // Optional outer border (circle for round stickers, box for rectangular)
-  if (template.showBorder) {
-    ctx.strokeStyle = inkColor;
-    ctx.lineWidth = Math.max(1.5, template.borderThicknessMm * PX_PER_MM);
-    if (isRound) {
-      const m = Math.max(config.marginLeftMm, config.marginTopMm) * PX_PER_MM + ctx.lineWidth;
-      ctx.beginPath();
-      ctx.arc(canvas.width / 2, canvas.height / 2, Math.max(20, canvas.width / 2 - m), 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      const mx = config.marginLeftMm * PX_PER_MM;
-      const my = config.marginTopMm * PX_PER_MM;
-      const mw = canvas.width - (config.marginLeftMm + config.marginRightMm) * PX_PER_MM;
-      const mh = canvas.height - (config.marginTopMm + config.marginBottomMm) * PX_PER_MM;
-      ctx.strokeRect(mx, my, Math.max(20, mw), Math.max(20, mh));
-    }
+  const borderStyle = resolveTemplateBorderStyle(template);
+  const hasDecorativeBorder =
+    borderStyle === 'double' ||
+    borderStyle === 'thick-thin' ||
+    borderStyle === 'scalloped' ||
+    borderStyle === 'stars' ||
+    borderStyle === 'corner-ornate';
+  const borderClearanceMm =
+    borderStyle === 'none'
+      ? 0
+      : hasDecorativeBorder
+        ? Math.max(1.8, template.borderThicknessMm * 2.4)
+        : Math.max(0.8, template.borderThicknessMm * 1.3);
+
+  // Crisp vector sticker border matching ThermalLabelRenderer exactly
+  if (borderStyle !== 'none') {
+    const mx = config.marginLeftMm * PX_PER_MM;
+    const my = config.marginTopMm * PX_PER_MM;
+    const mw = canvas.width - (config.marginLeftMm + config.marginRightMm) * PX_PER_MM;
+    const mh = canvas.height - (config.marginTopMm + config.marginBottomMm) * PX_PER_MM;
+    drawStickerBorderOnCanvas(ctx, {
+      style: borderStyle,
+      isRound,
+      inkColor,
+      thicknessPx: Math.max(1.5, template.borderThicknessMm * PX_PER_MM),
+      x: mx,
+      y: my,
+      w: Math.max(20, mw),
+      h: Math.max(20, mh),
+      pxPerMm: PX_PER_MM,
+    });
   }
 
   // Safe inner box matching ThermalLabelRenderer exactly
@@ -182,13 +208,20 @@ function renderLabelToHighDpiCanvas(
   const roundPadBottomMm = isRound ? widthMm * 0.08 : 0;
   const roundPadXMm = isRound ? widthMm * 0.095 : 0;
 
-  const leftPx = (config.marginLeftMm + template.contentPaddingMm + roundPadXMm) * PX_PER_MM;
+  const leftPx =
+    (config.marginLeftMm + template.contentPaddingMm + roundPadXMm + borderClearanceMm) *
+    PX_PER_MM;
   const rightPx =
-    canvas.width - (config.marginRightMm + template.contentPaddingMm + roundPadXMm) * PX_PER_MM;
-  const topPx = (config.marginTopMm + template.contentPaddingMm + roundPadTopMm) * PX_PER_MM;
+    canvas.width -
+    (config.marginRightMm + template.contentPaddingMm + roundPadXMm + borderClearanceMm) *
+      PX_PER_MM;
+  const topPx =
+    (config.marginTopMm + template.contentPaddingMm + roundPadTopMm + borderClearanceMm) *
+    PX_PER_MM;
   const bottomPx =
     canvas.height -
-    (config.marginBottomMm + template.contentPaddingMm + roundPadBottomMm) * PX_PER_MM;
+    (config.marginBottomMm + template.contentPaddingMm + roundPadBottomMm + borderClearanceMm) *
+      PX_PER_MM;
 
   const boxW = Math.max(40, rightPx - leftPx);
   const boxH = Math.max(40, bottomPx - topPx);
@@ -224,11 +257,11 @@ function renderLabelToHighDpiCanvas(
     bottomLimitY -= fSizePx * 1.35;
   }
 
-  // Top image (capped at 64% of inner height so customer name is NEVER crushed!)
+  // Top image (capped at 76% of inner height to match live preview)
   if (filteredImgCanvas && template.image && template.image.position === 'top') {
     const reqW = template.image.widthMm * PX_PER_MM;
     const reqH = template.image.heightMm * PX_PER_MM;
-    const capScale = Math.min(1, boxW / Math.max(1, reqW), (boxH * 0.64) / Math.max(1, reqH));
+    const capScale = Math.min(1, boxW / Math.max(1, reqW), (boxH * 0.76) / Math.max(1, reqH));
     const drawW = reqW * capScale;
     const drawH = reqH * capScale;
     const drawX =
@@ -298,7 +331,8 @@ function renderLabelToHighDpiCanvas(
   const textAreaH = Math.max(20, textAreaBottom - cursorY);
 
   // Customer Name using the EXACT chosen Google Font!
-  const rawName = `${template.namePrefix}${rec.customerName || 'Unnamed'}${template.nameSuffix}`;
+  const formattedName = formatCustomerNameForSticker(rec.customerName || '', nameFormatting);
+  const rawName = `${template.namePrefix}${formattedName || 'Unnamed'}${template.nameSuffix}`;
   const displayName = template.uppercaseName ? rawName.toUpperCase() : rawName;
   const weight = template.fontFamily === 'pacifico' ? 400 : template.nameFontWeight;
 
@@ -388,7 +422,7 @@ export async function generateExactThermalPdf(
   totalInBatch: number,
   config: PrinterConfig,
   template: LabelTemplate,
-  options?: { autoPrint?: boolean }
+  options?: { autoPrint?: boolean; nameFormatting?: NameFormattingConfig }
 ): Promise<jsPDF> {
   // Ensure selected Google Fonts are loaded before drawing onto canvas
   try {
@@ -425,7 +459,8 @@ export async function generateExactThermalPdf(
       totalInBatch,
       config,
       template,
-      filteredImgCanvas
+      filteredImgCanvas,
+      options?.nameFormatting
     );
     const pngDataUrl = labelCanvas.toDataURL('image/png');
     doc.addImage(pngDataUrl, 'PNG', 0, 0, widthMm, heightMm, undefined, 'FAST');
@@ -449,10 +484,12 @@ export async function generateThermalPdfBlobUrl(
   records: LabelRecord[],
   totalInBatch: number,
   config: PrinterConfig,
-  template: LabelTemplate
+  template: LabelTemplate,
+  nameFormatting?: NameFormattingConfig
 ): Promise<{ blobUrl: string; filename: string }> {
   const doc = await generateExactThermalPdf(records, totalInBatch, config, template, {
     autoPrint: true,
+    nameFormatting,
   });
   const blob = doc.output('blob');
   const blobUrl = URL.createObjectURL(blob);
@@ -464,10 +501,12 @@ export async function downloadExactThermalPdf(
   records: LabelRecord[],
   totalInBatch: number,
   config: PrinterConfig,
-  template: LabelTemplate
+  template: LabelTemplate,
+  nameFormatting?: NameFormattingConfig
 ): Promise<void> {
   const doc = await generateExactThermalPdf(records, totalInBatch, config, template, {
     autoPrint: true,
+    nameFormatting,
   });
   doc.save(buildThermalPdfFilename(records.length, config));
 }
